@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import io
 
-from skimage.segmentation import slic, mark_boundaries
+from skimage.segmentation import felzenszwalb, mark_boundaries
 from skimage.util import img_as_float
 from sklearn.cluster import KMeans
 
@@ -105,20 +105,20 @@ with st.sidebar:
     st.markdown("---")
 
     st.markdown("#### Segmentation")
-    n_segments = st.slider(
-        "Tile count",
-        min_value=20, max_value=600, value=150, step=10,
-        help="Number of superpixel tiles. Lower = bolder, fewer shapes."
+    fz_scale = st.slider(
+        "Scale (coarseness)",
+        min_value=20, max_value=600, value=180, step=10,
+        help="Higher = fewer, larger segments. Detail-rich areas stay fine regardless."
     )
-    compactness = st.slider(
-        "Tile regularity",
-        min_value=1, max_value=50, value=10,
-        help="Low = organic/colour-driven edges. High = regular hexagonal grid."
+    fz_min_size = st.slider(
+        "Min segment size (px)",
+        min_value=10, max_value=400, value=80, step=10,
+        help="Fragments smaller than this are merged into neighbours. Raise to suppress noise."
     )
     sigma = st.slider(
         "Pre-blur (σ)",
-        min_value=0.0, max_value=5.0, value=1.0, step=0.25,
-        help="Gaussian blur before segmentation. Reduces noise-driven tiny tiles."
+        min_value=0.0, max_value=5.0, value=0.8, step=0.1,
+        help="Gaussian blur before segmentation. Smooths noise without losing edges."
     )
 
     st.markdown("#### Palette")
@@ -162,7 +162,7 @@ if uploaded is None:
 
 pil_img = Image.open(uploaded).convert("RGB")
 
-# Downsample large images for speed — SLIC is O(n pixels)
+# Downsample large images for speed
 MAX_DIM = 1200
 w, h = pil_img.size
 if max(w, h) > MAX_DIM:
@@ -172,13 +172,11 @@ if max(w, h) > MAX_DIM:
 img = img_as_float(np.array(pil_img))
 
 with st.spinner("Segmenting…"):
-    segments = slic(
+    segments = felzenszwalb(
         img,
-        n_segments=n_segments,
-        compactness=compactness,
+        scale=fz_scale,
         sigma=sigma,
-        start_label=1,
-        channel_axis=-1,
+        min_size=fz_min_size,
     )
 
 # Average colour per segment
@@ -208,6 +206,7 @@ else:
 # ── Layout ────────────────────────────────────────────────────────────────────
 
 actual_segments = len(np.unique(segments))
+st.caption(f"↳ {actual_segments} segments found — steered by content, not a fixed count")
 
 if show_original:
     col1, col2, col3 = st.columns(3)
